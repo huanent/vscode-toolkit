@@ -3,8 +3,8 @@ import { serveWebviewData } from '@/host/webview-bridge';
 import { getWebviewHtml } from '@/host/webview-html';
 import { showOperationError } from '@/host/utils/show-operation-error';
 import type { WebviewLoadedMessage } from '@/shared/webview-protocol';
-import type { ExplorerDirectory, ExplorerWebviewMessage } from './protocol';
-import { listDirectory, openExplorerFile, resolveDirectoryAddress } from './service';
+import type { ExplorerDirectory, ExplorerSizeMessage, ExplorerWebviewMessage } from './protocol';
+import { calculateDirectorySize, listDirectory, openExplorerFile, resolveDirectoryAddress } from './service';
 import { registerExplorerContextCommands } from './context-commands';
 import type { FileClipboard } from '@/host/utils/file-clipboard';
 
@@ -13,9 +13,13 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
   let refresh: (() => Promise<void>) | undefined;
   let navigate: ((location: string) => Promise<void>) | undefined;
 
-  registerExplorerContextCommands(context, async () => {
-    await refresh?.();
-  }, clipboard);
+  registerExplorerContextCommands(
+    context,
+    async () => {
+      await refresh?.();
+    },
+    clipboard,
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('toolkit.explorer.open', async (uri?: vscode.Uri) => {
@@ -47,7 +51,22 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
       let location: string | null = requestedLocation ?? folders[0]?.uri.toString() ?? null;
       let history: (string | null)[] = [];
       let revision = 0;
+      const sizeTasks = new Map<string, AbortController>();
+      const cancelSizeTasks = () => {
+        for (const [uri, task] of sizeTasks) {
+          task.abort();
+          if (location)
+            void target.webview.postMessage({
+              type: 'directorySize',
+              location,
+              uri,
+              calculating: false,
+            } satisfies ExplorerSizeMessage);
+        }
+        sizeTasks.clear();
+      };
       const load = async (next: string | null, mode: 'navigate' | 'back' | 'refresh') => {
+        cancelSizeTasks();
         const request = ++revision;
         let data: ExplorerDirectory;
         try {
@@ -93,7 +112,62 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
         try {
           if (message.type === 'openFile') await openExplorerFile(message.uri);
           else if (message.type === 'refresh') await publish(location, 'refresh');
-          else if (message.type === 'copyEntries' || message.type === 'cutEntries') {
+          else if (message.type === 'toggleDirectorySize') {
+            const running = sizeTasks.get(message.uri);
+            if (running) {
+              running.abort();
+              sizeTasks.delete(message.uri);
+              if (location)
+                await target.webview.postMessage({
+                  type: 'directorySize',
+                  location,
+                  uri: message.uri,
+                  calculating: false,
+                } satisfies ExplorerSizeMessage);
+            } else {
+              if (!location) throw new Error('No directory is open.');
+              const directory = vscode.Uri.parse(message.uri);
+              const parent = vscode.Uri.joinPath(directory, '..');
+              if (parent.toString() !== vscode.Uri.parse(location).toString())
+                throw new Error('The folder is not in the current directory.');
+              const task = new AbortController();
+              const taskLocation = location;
+              sizeTasks.set(message.uri, task);
+              await target.webview.postMessage({
+                type: 'directorySize',
+                location: taskLocation,
+                uri: message.uri,
+                calculating: true,
+              } satisfies ExplorerSizeMessage);
+              try {
+                const stat = await vscode.workspace.fs.stat(directory);
+                if (!(stat.type & vscode.FileType.Directory) || stat.type & vscode.FileType.SymbolicLink)
+                  throw new Error('Cannot calculate the size of this folder.');
+                const size = await calculateDirectorySize(directory, task.signal);
+                if (!task.signal.aborted && sizeTasks.get(message.uri) === task) {
+                  await target.webview.postMessage({
+                    type: 'directorySize',
+                    location: taskLocation,
+                    uri: message.uri,
+                    calculating: false,
+                    size,
+                  } satisfies ExplorerSizeMessage);
+                }
+              } catch (error) {
+                if (!task.signal.aborted && sizeTasks.get(message.uri) === task) {
+                  await target.webview.postMessage({
+                    type: 'directorySize',
+                    location: taskLocation,
+                    uri: message.uri,
+                    calculating: false,
+                  } satisfies ExplorerSizeMessage);
+                  throw error;
+                }
+              } finally {
+                if (sizeTasks.get(message.uri) === task) sizeTasks.delete(message.uri);
+              }
+            }
+          } else if (message.type === 'copyEntries' || message.type === 'cutEntries') {
             if (!Array.isArray(message.uris) || !message.uris.every((uri) => typeof uri === 'string'))
               throw new Error('Invalid file selection.');
             await clipboard.write(
@@ -135,6 +209,7 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
 
       panel.onDidDispose(() => {
         revision++;
+        cancelSizeTasks();
         bridge.dispose();
         messageListener.dispose();
         panel = undefined;

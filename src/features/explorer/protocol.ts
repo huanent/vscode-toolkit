@@ -6,6 +6,7 @@ export interface ExplorerEntry {
   uri: string;
   /** Size in bytes; files only. */
   size?: number;
+  sizeCalculating?: boolean;
   /** Creation time in milliseconds since the epoch. */
   createdAt?: number;
   /** Modification time in milliseconds since the epoch. */
@@ -29,8 +30,17 @@ export type ExplorerWebviewMessage =
   | { type: 'deleteEntries'; uris: string[] }
   | { type: 'pasteEntries' }
   | { type: 'refresh' }
+  | { type: 'toggleDirectorySize'; uri: string }
   | { type: 'readDirectory'; uri: string | null }
   | { type: 'navigateAddress'; address: string }
   | { type: 'setViewMode'; mode: 'list' | 'grid' }
   | { type: 'toggleFavorite'; address: string }
   | { type: 'goBack' };
+
+export type ExplorerSizeMessage = {
+  type: 'directorySize';
+  location: string;
+  uri: string;
+  calculating: boolean;
+  size?: number;
+};

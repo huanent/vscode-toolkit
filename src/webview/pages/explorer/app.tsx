@@ -1,10 +1,16 @@
 import { useState, type MouseEvent } from 'react';
-import type { ExplorerDirectory, ExplorerEntry, ExplorerWebviewMessage } from '@/features/explorer/protocol';
+import type {
+  ExplorerDirectory,
+  ExplorerEntry,
+  ExplorerSizeMessage,
+  ExplorerWebviewMessage,
+} from '@/features/explorer/protocol';
 import { mountWebview } from '@/webview/bootstrap';
 import { Empty } from '@/webview/components/ui/empty';
 import { ErrorMessage } from '@/webview/components/ui/error-message';
 import { DataGrid } from '@/webview/components/ui/data-grid';
 import { DataList, type DataListColumn } from '@/webview/components/ui/data-list';
+import { Button } from '@/webview/components/ui/button';
 import { Icon } from '@/webview/components/ui/icons';
 import { Loading } from '@/webview/components/ui/loading';
 import { formatDateTime, formatSize } from '@/webview/utils/format';
@@ -64,11 +70,29 @@ const columns: DataListColumn<ExplorerEntry>[] = [
     sortable: true,
     className: 'w-14 shrink-0 whitespace-nowrap',
     align: 'right',
-    cell: (entry) => (
-      <div className="text-(--vscode-descriptionForeground)">
-        {entry.size === undefined ? '—' : formatSize(entry.size)}
-      </div>
-    ),
+    cell: (entry) =>
+      entry.type === 'directory' && entry.uri ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mr-1 border-0 text-(--vscode-descriptionForeground)"
+          title={entry.sizeCalculating ? 'Cancel size calculation' : 'Calculate folder size'}
+          aria-label={`${entry.sizeCalculating ? 'Cancel size calculation for' : 'Calculate size of'} ${entry.name}`}
+          onClick={() => postToHost({ type: 'toggleDirectorySize', uri: entry.uri } satisfies ExplorerWebviewMessage)}
+        >
+          {entry.sizeCalculating ? (
+            <Icon name="loading" className="animate-spin motion-reduce:animate-none" />
+          ) : entry.size === undefined ? (
+            '—'
+          ) : (
+            formatSize(entry.size)
+          )}
+        </Button>
+      ) : (
+        <div className="text-(--vscode-descriptionForeground)">
+          {entry.size === undefined ? '—' : formatSize(entry.size)}
+        </div>
+      ),
   },
 ];
 
@@ -89,7 +113,21 @@ function App() {
   );
   const [sortField, setSortField] = useState<ExplorerSortField>('name');
   const [sortDirection, setSortDirection] = useState<ExplorerSortDirection>('ascending');
-  const state = useHostData<ExplorerDirectory>();
+  const state = useHostData<ExplorerDirectory, ExplorerSizeMessage>((message, previous) => {
+    if (message.type !== 'directorySize' || previous.status !== 'loaded' || previous.data.location !== message.location)
+      return undefined;
+    return {
+      ...previous,
+      data: {
+        ...previous.data,
+        entries: previous.data.entries.map((entry) =>
+          entry.uri === message.uri
+            ? { ...entry, sizeCalculating: message.calculating, size: message.size ?? entry.size }
+            : entry,
+        ),
+      },
+    };
+  });
   const [selection, setSelection] = useState<{
     location: string | null;
     keys: Set<string>;

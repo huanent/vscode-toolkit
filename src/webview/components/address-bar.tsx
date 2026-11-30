@@ -55,6 +55,7 @@ export function AddressBar({
         showTrigger={false}
         defaultOpen={favorites.length > 0}
         items={favorites}
+        itemPrefix={() => <Icon name="folder" />}
         disabled={disabled}
         onItemSelect={(value) => {
           if (onSubmit(value)) stopEditing();

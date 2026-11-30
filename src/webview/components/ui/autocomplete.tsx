@@ -13,6 +13,7 @@ export type AutocompleteProps = Omit<InputProps, 'value' | 'onChange' | 'list'> 
   defaultOpen?: boolean;
   showTrigger?: boolean;
   onItemSelect?: (value: string) => void;
+  itemPrefix?: (value: string) => ReactNode;
   itemActions?: (value: string) => ReactNode;
 };
 
@@ -25,6 +26,7 @@ export function Autocomplete({
   defaultOpen,
   showTrigger = true,
   onItemSelect,
+  itemPrefix,
   itemActions,
   ...props
 }: AutocompleteProps) {
@@ -87,6 +89,7 @@ export function Autocomplete({
                     value={item}
                     className="flex min-w-0 flex-1 items-center self-stretch outline-none"
                   >
+                    {itemPrefix && <div className="mr-2 flex shrink-0 items-center">{itemPrefix(item)}</div>}
                     <span className="truncate" title={item}>
                       {item}
                     </span>

@@ -1,7 +1,62 @@
 import { homedir } from 'node:os';
+import { readdir, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { posix } from 'node:path';
 import * as vscode from 'vscode';
 import type { ExplorerDirectory, ExplorerEntry } from './protocol';
+
+export async function calculateDirectorySize(uri: vscode.Uri, signal: AbortSignal): Promise<number> {
+  let size = 0;
+  const pending: vscode.Uri[] = [uri];
+  while (pending.length && !signal.aborted) {
+    const batch = pending.splice(0, 16);
+    await Promise.all(
+      batch.map(async (directory) => {
+        if (signal.aborted) return;
+        if (directory.scheme === 'file') {
+          const children = await readdir(directory.fsPath, { withFileTypes: true });
+          const files: string[] = [];
+          for (const child of children) {
+            if (signal.aborted) return;
+            if (child.isSymbolicLink()) continue;
+            const path = join(directory.fsPath, child.name);
+            if (child.isDirectory()) pending.push(vscode.Uri.file(path));
+            else if (
+              child.isFile() ||
+              (!child.isBlockDevice() && !child.isCharacterDevice() && !child.isFIFO() && !child.isSocket())
+            ) {
+              files.push(path);
+            }
+          }
+          for (let index = 0; index < files.length && !signal.aborted; index += 4) {
+            await Promise.all(
+              files.slice(index, index + 4).map(async (path) => {
+                const stat = await lstat(path);
+                if (stat.isFile()) size += stat.size;
+                else if (stat.isDirectory()) pending.push(vscode.Uri.file(path));
+              }),
+            );
+          }
+        } else {
+          const children = await vscode.workspace.fs.readDirectory(directory);
+          for (const [name, type] of children) {
+            if (signal.aborted) return;
+            if (type & vscode.FileType.SymbolicLink) continue;
+            const child = vscode.Uri.joinPath(directory, name);
+            if (type & vscode.FileType.Directory) pending.push(child);
+            else {
+              const stat = await vscode.workspace.fs.stat(child);
+              if (stat.type & vscode.FileType.SymbolicLink) continue;
+              if (stat.type & vscode.FileType.Directory) pending.push(child);
+              else if (stat.type & vscode.FileType.File) size += stat.size;
+            }
+          }
+        }
+      }),
+    );
+  }
+  return size;
+}
 
 export async function listDirectory(location: string | null): Promise<ExplorerDirectory> {
   const uri = location === null ? vscode.Uri.file(homedir()) : vscode.Uri.parse(location);
