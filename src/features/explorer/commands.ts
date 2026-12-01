@@ -4,9 +4,11 @@ import { getWebviewHtml } from '@/host/webview-html';
 import { showOperationError } from '@/host/utils/show-operation-error';
 import type { WebviewLoadedMessage } from '@/shared/webview-protocol';
 import type { ExplorerDirectory, ExplorerSizeMessage, ExplorerWebviewMessage } from './protocol';
-import { calculateDirectorySize, listDirectory, openExplorerFile, resolveDirectoryAddress } from './service';
+import { calculateDirectorySize, listDirectory, openExplorerFile, resolveExplorerAddress } from './service';
 import { registerExplorerContextCommands } from './context-commands';
 import type { FileClipboard } from '@/host/utils/file-clipboard';
+
+type ExplorerDestination = string | null | { address: string };
 
 export function registerExplorerCommands(context: vscode.ExtensionContext, clipboard: FileClipboard): void {
   let panel: vscode.WebviewPanel | undefined;
@@ -65,12 +67,25 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
         }
         sizeTasks.clear();
       };
-      const load = async (next: string | null, mode: 'navigate' | 'back' | 'refresh') => {
+      const load = async (next: ExplorerDestination, mode: 'navigate' | 'back' | 'refresh') => {
         cancelSizeTasks();
         const request = ++revision;
         let data: ExplorerDirectory;
+        let cutUris: string[];
         try {
-          data = await listDirectory(next);
+          const { directory, fileUri } =
+            typeof next === 'object' && next !== null
+              ? await resolveExplorerAddress(next.address, location)
+              : { directory: next };
+          if (request !== revision) return undefined;
+          data = await listDirectory(directory);
+          if (request !== revision) return undefined;
+          if (fileUri) {
+            const entry = data.entries.find((entry) => entry.uri === fileUri);
+            if (!entry) throw new Error('The file is not shown in its parent folder.');
+            data.reveal = { entryId: entry.id };
+          }
+          cutUris = await clipboard.getCutUris();
         } catch (error) {
           if (request !== revision) return undefined;
           throw error;
@@ -82,12 +97,12 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
         target.title = data.ancestors.at(-1)?.name ?? 'Explorer';
         return {
           ...data,
-          cutUris: await clipboard.getCutUris(),
+          cutUris,
           canGoBack: history.length > 0,
           favorites: context.globalState.get<string[]>('explorer.favorites', []),
         };
       };
-      const publish = async (next: string | null, mode: 'navigate' | 'back' | 'refresh') => {
+      const publish = async (next: ExplorerDestination, mode: 'navigate' | 'back' | 'refresh') => {
         try {
           const data = await load(next, mode);
           if (data) {
@@ -185,8 +200,7 @@ export function registerExplorerCommands(context: vscode.ExtensionContext, clipb
               explorerSelectedUris: message.uris,
             });
           } else if (message.type === 'readDirectory') await publish(message.uri, 'navigate');
-          else if (message.type === 'navigateAddress')
-            await publish(resolveDirectoryAddress(message.address, location), 'navigate');
+          else if (message.type === 'navigateAddress') await publish({ address: message.address }, 'navigate');
           else if (message.type === 'setViewMode' && (message.mode === 'list' || message.mode === 'grid'))
             await context.globalState.update('explorer.viewMode', message.mode);
           else if (message.type === 'toggleFavorite' && typeof message.address === 'string') {

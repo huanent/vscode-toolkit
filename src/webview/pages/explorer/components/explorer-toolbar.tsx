@@ -15,7 +15,7 @@ type ExplorerToolbarProps = {
   viewMode: ExplorerViewMode;
   onBack: () => void;
   onRefresh: () => void;
-  /** Returns whether the address navigation request was accepted. */
+  /** Returns whether the directory or file address navigation request was accepted. */
   onAddressSubmit: (address: string) => boolean;
   onNavigate: (location: string | null) => void;
   segmentContext: (segment: AddressSegment) => Record<string, unknown>;

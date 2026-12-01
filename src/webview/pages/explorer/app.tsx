@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type {
   ExplorerDirectory,
   ExplorerEntry,
@@ -130,9 +130,20 @@ function App() {
   });
   const [selection, setSelection] = useState<{
     location: string | null;
+    reveal?: ExplorerDirectory['reveal'];
     keys: Set<string>;
     anchor: string | null;
   }>({ location: null, keys: new Set(), anchor: null });
+  const filesRef = useRef<HTMLElement>(null);
+  const reveal = state.status === 'loaded' ? state.data.reveal : undefined;
+
+  useEffect(() => {
+    if (reveal) {
+      filesRef.current
+        ?.querySelector('[role="row"][aria-selected="true"], button[aria-pressed="true"]')
+        ?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [reveal]);
 
   if (state.status === 'error') {
     return (
@@ -151,8 +162,14 @@ function App() {
   }
 
   const { entries, ancestors, location, canGoBack, hasWorkspace } = state.data;
-  if (selection.location !== location) {
-    setSelection({ location, keys: new Set(), anchor: null });
+  if (selection.location !== location || selection.reveal !== reveal) {
+    if (reveal) {
+      setSelection({ location, reveal, keys: new Set([reveal.entryId]), anchor: reveal.entryId });
+    } else if (selection.location !== location) {
+      setSelection({ location, keys: new Set(), anchor: null });
+    } else {
+      setSelection({ ...selection, reveal });
+    }
   }
   if (!hasWorkspace) {
     return (
@@ -196,12 +213,12 @@ function App() {
       for (const child of children.slice(Math.min(anchorIndex, entryIndex), Math.max(anchorIndex, entryIndex) + 1)) {
         keys.add(child.id);
       }
-      setSelection({ location, keys, anchor: selection.anchor });
+      setSelection({ location, reveal, keys, anchor: selection.anchor });
     } else {
       const keys = new Set(additive ? selectedKeys : []);
       if (additive && keys.has(entry.id)) keys.delete(entry.id);
       else keys.add(entry.id);
-      setSelection({ location, keys, anchor: entry.id });
+      setSelection({ location, reveal, keys, anchor: entry.id });
     }
   };
   const navigate = (uri: string | null) => {
@@ -227,6 +244,7 @@ function App() {
           event.stopPropagation();
           setSelection({
             location,
+            reveal,
             keys: new Set(children.map((entry) => entry.id)),
             anchor: children[0]?.id ?? null,
           });
@@ -290,6 +308,7 @@ function App() {
         }}
       />
       <section
+        ref={filesRef}
         className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none"
         aria-label="Files"
         tabIndex={0}

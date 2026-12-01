@@ -164,11 +164,17 @@ function getSystemRoot(uri = vscode.workspace.workspaceFolders?.[0]?.uri ?? vsco
   return uri.with({ path: drive ?? '/', query: '', fragment: '' });
 }
 
-export function resolveDirectoryAddress(address: string, location: string | null): string {
+export async function resolveExplorerAddress(
+  address: string,
+  location: string | null,
+): Promise<{ directory: string; fileUri?: string }> {
   const current = location === null ? getSystemRoot() : vscode.Uri.parse(location);
   const path = address.trim().replace(/\\/g, '/');
-  if (!path) return getSystemRoot(current).toString();
-  if (/^[a-zA-Z]:\//.test(path)) return current.with({ path: `/${path}` }).toString();
-  if (!posix.isAbsolute(path)) throw new Error('Enter an absolute directory path.');
-  return current.with({ path: posix.normalize(path), query: '', fragment: '' }).toString();
+  if (!path) return { directory: getSystemRoot(current).toString() };
+  const absolutePath = /^[a-zA-Z]:\//.test(path) ? `/${path}` : path;
+  if (!posix.isAbsolute(absolutePath)) throw new Error('Enter an absolute file or directory path.');
+  const uri = current.with({ path: posix.normalize(absolutePath), query: '', fragment: '' });
+  const stat = await vscode.workspace.fs.stat(uri);
+  if (stat.type & vscode.FileType.Directory) return { directory: uri.toString() };
+  return { directory: vscode.Uri.joinPath(uri, '..').toString(), fileUri: uri.toString() };
 }

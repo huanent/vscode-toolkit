@@ -17,6 +17,7 @@ export interface ExplorerDirectory {
   location: string | null;
   ancestors: ExplorerEntry[];
   entries: ExplorerEntry[];
+  reveal?: { entryId: string };
   cutUris?: string[];
   canGoBack: boolean;
   hasWorkspace: boolean;
