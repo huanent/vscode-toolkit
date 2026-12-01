@@ -1,11 +1,13 @@
 import type { HttpRequestData, HttpResponseData } from './protocol';
 import { applyEdits, format, parse, type ParseError } from 'jsonc-parser';
+import { resolveHttpRequestBody, type HttpBodyFileContext } from './http-request-body';
 
 export interface ExecuteOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   redirect?: 'follow' | 'error' | 'manual';
   maxResponseBytes?: number;
+  bodyFileContext?: HttpBodyFileContext;
 }
 
 export async function executeHttpRequest(
@@ -35,7 +37,7 @@ export async function executeHttpRequest(
     };
 
     if (canHaveBody && request.body !== undefined) {
-      init.body = request.body;
+      init.body = await resolveHttpRequestBody(request, options.bodyFileContext);
     }
 
     const res = await fetch(request.url, init);

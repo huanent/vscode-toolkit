@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { HttpRequestData } from './protocol';
 import type { ResultTaskService } from '@/features/result/task-service';
 import { executeHttpRequest } from './http-client';
+import type { HttpBodyFileContext } from './http-request-body';
 import type { CredentialService } from '@/features/credential/service';
 
 export class HttpResultService {
@@ -12,7 +13,8 @@ export class HttpResultService {
   ) {
     tasks.registerRerunner('http', async (task) => {
       if (!task.input || typeof task.input !== 'object') throw new Error('HTTP request is unavailable.');
-      await this.sendRequest(task.input as HttpRequestData);
+      const { bodyFileContext, ...request } = task.input as HttpRequestData & { bodyFileContext?: HttpBodyFileContext };
+      await this.sendRequest(request, bodyFileContext);
     });
   }
 
@@ -24,7 +26,7 @@ export class HttpResultService {
     }
   }
 
-  public async sendRequest(request: HttpRequestData): Promise<void> {
+  public async sendRequest(request: HttpRequestData, bodyFileContext?: HttpBodyFileContext): Promise<void> {
     const credentialPattern = /\{\{\s*\$credential\s+([a-zA-Z0-9-]+)\s+(username|password)\s*\}\}/g;
     const hasCredential = (value: string) => /\{\{\s*\$credential\s+/.test(value);
     if (hasCredential(request.url) || (request.body && hasCredential(request.body))) {
@@ -51,8 +53,8 @@ export class HttpResultService {
     await this.tasks.startTask({
       kind: 'http',
       title: `${request.method.toUpperCase()} ${request.url}`,
-      input: request,
-      run: async (signal) => ({ ...(await executeHttpRequest(actualRequest, { signal })), request }),
+      input: { ...request, bodyFileContext },
+      run: async (signal) => ({ ...(await executeHttpRequest(actualRequest, { signal, bodyFileContext })), request }),
     });
   }
 }

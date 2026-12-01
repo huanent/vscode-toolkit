@@ -17,6 +17,21 @@
     ],
     "description": "Create a POST request with JSON body"
   },
+  "HTTP Multipart File Upload": {
+    "prefix": "multipart",
+    "body": [
+      "POST ${1:https://api.example.com/upload}",
+      "Content-Type: multipart/form-data; boundary=${2:toolkit-boundary}",
+      "",
+      "--${2:toolkit-boundary}",
+      "Content-Disposition: form-data; name=\"${3:file}\"; filename=\"${4:upload.bin}\"",
+      "Content-Type: application/octet-stream",
+      "",
+      "< ${5:./upload.bin}",
+      "--${2:toolkit-boundary}--"
+    ],
+    "description": "Upload a binary file using an absolute path or a path relative to the HTTP document"
+  },
   "HTTP PUT JSON Request": {
     "prefix": "put",
     "body": [

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import * as vscode from 'vscode';
 import { buildHttpRequestData, findRequestAtLine, parseFileVariables, parseHttpDocument } from './http-parser';
 import type { HttpResultService } from './result-service';
@@ -29,7 +30,9 @@ export async function sendHttpRequest(results: HttpResultService, targetLine?: n
   const variables = parseFileVariables(content);
   try {
     const requestData = buildHttpRequestData(request, variables);
-    await results.sendRequest(requestData);
+    await results.sendRequest(requestData, {
+      directory: document.uri.scheme === 'file' ? dirname(document.uri.fsPath) : undefined,
+    });
   } catch (error) {
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error), { modal: true });
   }
