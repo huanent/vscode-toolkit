@@ -127,7 +127,7 @@ function Chat({ data }: { data: ChatData }) {
 
   return (
     <main className="relative flex h-screen min-w-0 flex-col bg-(--vscode-editor-background) text-(--vscode-editor-foreground)">
-      <header className="relative flex shrink-0 items-center gap-2 border-b border-(--vscode-panel-border) px-3 py-1">
+      <header className="relative flex shrink-0 items-center gap-2 px-3 py-1">
         <div className="z-10 flex items-center gap-1">
           <ChatHistory
             history={data.history}
