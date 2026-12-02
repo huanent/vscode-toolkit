@@ -8,12 +8,19 @@ export interface ResultTaskDefinition<TInput, TOutput> {
   input?: TInput;
   run: (signal: AbortSignal, updateOutput: (output: TOutput) => void) => Promise<TOutput>;
   getCompletion?: (output: TOutput) => { status: 'completed' | 'failed'; error?: string };
+  waitForCancellation?: boolean;
+}
+
+interface TaskExecution {
+  controller: AbortController;
+  waitForCancellation?: boolean;
+  completion?: Promise<void>;
 }
 
 export class ResultTaskService {
   private readonly tasks = new Map<string, ResultTask>();
   private readonly rerunners = new Map<string, (task: ResultTask) => Promise<void>>();
-  private readonly controllers = new Map<string, AbortController>();
+  private readonly executions = new Map<string, TaskExecution>();
   private readonly taskOperations = new Map<string, Promise<void>>();
   private store: ResultTaskStore | undefined;
   private initialization: Promise<void> | undefined;
@@ -28,8 +35,8 @@ export class ResultTaskService {
   public dispose(): void {
     this.disposed = true;
     this.listeners.clear();
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear();
+    for (const { controller } of this.executions.values()) controller.abort();
+    this.executions.clear();
   }
 
   public initialize(directory: string): Promise<void> {
@@ -100,12 +107,16 @@ export class ResultTaskService {
     const previous = this.selectedTaskId ? this.tasks.get(this.selectedTaskId) : undefined;
     if (previous && previous.status !== 'running') this.tasks.set(previous.id, toSummary(previous));
     this.tasks.set(task.id, task);
-    this.controllers.set(task.id, controller);
+    const execution: TaskExecution = {
+      controller,
+      waitForCancellation: definition.waitForCancellation,
+    };
+    this.executions.set(task.id, execution);
     this.selectedTaskId = task.id;
 
     await this.publish();
     if (this.disposed) return task.id;
-    void this.executeTask(task, definition.run, controller, definition.getCompletion);
+    execution.completion = this.executeTask(task, definition, controller);
     return task.id;
   }
 
@@ -124,11 +135,17 @@ export class ResultTaskService {
 
   public async terminateTask(taskId: string): Promise<void> {
     const store = await this.getStore();
+    let completion: Promise<void> | undefined;
     await this.runTaskOperation(taskId, async () => {
       const task = this.tasks.get(taskId);
       if (!task || task.status !== 'running') return;
 
-      this.controllers.get(taskId)?.abort();
+      const execution = this.executions.get(taskId);
+      execution?.controller.abort();
+      if (execution?.waitForCancellation) {
+        completion = execution.completion;
+        return;
+      }
       const updatedTask: ResultTask = {
         ...task,
         status: 'cancelled',
@@ -137,6 +154,7 @@ export class ResultTaskService {
       };
       await this.persistTask(store, updatedTask);
     });
+    await completion;
     await this.publish();
   }
 
@@ -146,10 +164,10 @@ export class ResultTaskService {
       const task = this.tasks.get(taskId);
       if (!task) return;
 
-      this.controllers.get(taskId)?.abort();
+      this.executions.get(taskId)?.controller.abort();
       if (task.status !== 'running') await store.delete(taskId);
       this.tasks.delete(taskId);
-      this.controllers.delete(taskId);
+      this.executions.delete(taskId);
       if (this.selectedTaskId === taskId) {
         this.selectedTaskId = this.getOrderedTasks()[0]?.id;
         if (this.selectedTaskId) await this.selectTask(this.selectedTaskId);
@@ -228,9 +246,8 @@ export class ResultTaskService {
 
   private async executeTask<TOutput>(
     task: ResultTask,
-    run: ResultTaskDefinition<unknown, TOutput>['run'],
+    { run, getCompletion, waitForCancellation }: ResultTaskDefinition<unknown, TOutput>,
     controller: AbortController,
-    getCompletion?: ResultTaskDefinition<unknown, TOutput>['getCompletion'],
   ): Promise<void> {
     let publishTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -246,33 +263,41 @@ export class ResultTaskService {
       const currentTask = this.tasks.get(task.id);
       if (this.disposed || !currentTask || currentTask.status !== 'running') return;
       const completion = getCompletion?.(output) ?? { status: 'completed' as const };
-      await this.updateTask({ ...currentTask, ...completion, output, updatedAt: Date.now() });
+      await this.updateTask(
+        { ...currentTask, ...completion, output, updatedAt: Date.now() },
+        waitForCancellation ? controller.signal : undefined,
+      );
       if (completion.status === 'failed' && !controller.signal.aborted && !this.disposed) {
         showOperationError(completion.error || 'Task failed.');
       }
     } catch (error) {
       const currentTask = this.tasks.get(task.id);
-      if (this.disposed || !currentTask || currentTask.status !== 'running') return;
-      if (!controller.signal.aborted) showOperationError(error);
+      const cancelled = controller.signal.aborted && !waitForCancellation;
+      if (this.disposed) return;
+      if (!cancelled && (currentTask?.status === 'running' || waitForCancellation)) showOperationError(error);
+      if (!currentTask || currentTask.status !== 'running') return;
       await this.updateTask({
         ...currentTask,
-        status: controller.signal.aborted ? 'cancelled' : 'failed',
-        error: controller.signal.aborted ? 'Task was terminated.' : getErrorMessage(error),
+        status: cancelled ? 'cancelled' : 'failed',
+        error: cancelled ? 'Task was terminated.' : getErrorMessage(error),
         updatedAt: Date.now(),
       });
     } finally {
       clearTimeout(publishTimer);
-      this.controllers.delete(task.id);
+      this.executions.delete(task.id);
     }
   }
 
-  private async updateTask(task: ResultTask): Promise<void> {
+  private async updateTask(task: ResultTask, cancellation?: AbortSignal): Promise<void> {
     if (this.disposed) return;
     const store = await this.getStore();
     await this.runTaskOperation(task.id, async () => {
       const currentTask = this.tasks.get(task.id);
       if (this.disposed || !currentTask || currentTask.status !== 'running') return;
-      await this.persistTask(store, task);
+      await this.persistTask(
+        store,
+        cancellation?.aborted ? { ...task, status: 'cancelled', error: 'Task was terminated.' } : task,
+      );
     });
     await this.publish();
   }

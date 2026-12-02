@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { spawn } from 'node:child_process';
 import { CommandOutput } from '@/host/utils/command-output';
 import type {
   PlaybookDefinition,
@@ -9,6 +8,7 @@ import type {
   PlaybookStepResult,
 } from './protocol';
 import { resolvePlaybookPlaceholders } from './placeholders';
+import { LocalCommandTerminationError, runLocalCommand } from './local-command';
 import type { SshService } from '@/features/ssh/ssh-service';
 import { isPlaybookDefinition } from './service';
 
@@ -107,12 +107,18 @@ export async function runPlaybook(
       );
       signal.throwIfAborted();
     } catch (error) {
-      const message = signal.aborted ? 'Task was terminated.' : error instanceof Error ? error.message : String(error);
-      current.status = signal.aborted ? 'cancelled' : 'failed';
+      const cancelled = signal.aborted && !(error instanceof LocalCommandTerminationError);
+      const message = cancelled ? 'Task was terminated.' : error instanceof Error ? error.message : String(error);
+      current.status = cancelled ? 'cancelled' : 'failed';
       current.message = message;
       current.finishedAt = Date.now();
       outputs.push([`Step ${index + 1}: ${message}`, current.output].filter(Boolean).join('\n'));
-      return stop(index, message);
+      const outcome = stop(index, message);
+      if (error instanceof LocalCommandTerminationError) {
+        onUpdate?.(outcome);
+        throw error;
+      }
+      return outcome;
     }
     current.status = result.success ? 'completed' : 'failed';
     current.message = result.message;
@@ -177,25 +183,4 @@ async function runStep(
     message: `exited with code ${result.exitCode ?? 'unknown'}.`,
     output: [result.stdout, result.stderr].filter(Boolean).join('\n').trim(),
   };
-}
-
-function runLocalCommand(
-  command: string,
-  cwd: string,
-  signal: AbortSignal,
-  environment: NodeJS.ProcessEnv,
-  onOutput: (data: Buffer) => void,
-): Promise<{ exitCode: number | null; output: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, { cwd, shell: true, windowsHide: true, signal, env: environment });
-    const output = new CommandOutput();
-    const append = (data: Buffer) => {
-      output.append(data);
-      onOutput(data);
-    };
-    child.stdout.on('data', append);
-    child.stderr.on('data', append);
-    child.once('error', reject);
-    child.once('close', (exitCode) => resolve({ exitCode, output: output.toString().trim() }));
-  });
 }

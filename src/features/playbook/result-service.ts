@@ -99,6 +99,7 @@ export class PlaybookResultService {
       title: name,
       input: { name, playbook },
       run,
+      waitForCancellation: true,
       getCompletion: (result) =>
         result.success ? { status: 'completed' } : { status: 'failed', error: result.message },
     });
