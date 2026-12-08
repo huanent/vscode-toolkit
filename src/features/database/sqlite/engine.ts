@@ -19,6 +19,7 @@ import {
 import { quoteIdentifier } from '@/features/database/sqlite-schema';
 import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
+import { buildTableOrder } from '@/features/database/table-order';
 import { parseSqliteIndexes, planSqliteIndexChange, sqliteIndexQuery } from '@/features/database/sqlite/table-index';
 
 const maxPreviewColumns = 50;
@@ -248,8 +249,9 @@ function readTable(
       ))
     : undefined;
   const selectedColumns = columns.length ? columns.map((column) => quoteIdentifier(column.name)).join(', ') : '*';
+  const order = buildTableOrder(allColumns, filters?.sort, quoteIdentifier);
   const offset = (filters?.page ?? 0) * databaseTablePageSize;
-  const statement = database.prepare(`SELECT ${selectedColumns} FROM ${quotedName}${whereClause} LIMIT ? OFFSET ?`);
+  const statement = database.prepare(`SELECT ${selectedColumns} FROM ${quotedName}${whereClause}${order} LIMIT ? OFFSET ?`);
   statement.setReadBigInts(true);
   const rows = statement
     .all(...parameters, databaseTablePageSize, offset)

@@ -6,7 +6,9 @@ import {
   type DatabaseCopyCellRequest,
   type DatabaseCopyCellResult,
   type DatabaseTable,
+  type DatabaseTableSort,
 } from '@/features/database/protocol';
+import { SortIndicator } from '@/webview/components/sort-indicator';
 import { Button } from '@/webview/components/ui/button';
 import { Icon } from '@/webview/components/ui/icons';
 import { Empty } from '@/webview/components/ui/empty';
@@ -17,6 +19,7 @@ import { postToHost } from '@/webview/utils/host-data';
 type DataColumn = {
   key: string;
   header: ReactNode;
+  sortDirection?: DatabaseTableSort['direction'] | 'none';
   headerClassName: string;
   className: string;
   cell: (values: DatabaseCellValue[]) => ReactNode;
@@ -28,8 +31,10 @@ type CopiedCell = { row: DatabaseCellValue[]; columnKey: string };
 type DataTableProps = {
   table: DatabaseTable;
   filters: Record<string, string>;
+  sort?: DatabaseTableSort;
   disabled: boolean;
   mutationPending: boolean;
+  onSortChange: (sort: DatabaseTableSort) => void;
   onFilterChange: (name: string, value: string) => void;
   onEdit: (original: Record<string, DatabaseCellValue>) => void;
   onDelete: (original: Record<string, DatabaseCellValue>) => void;
@@ -38,8 +43,10 @@ type DataTableProps = {
 export function DataTable({
   table,
   filters,
+  sort,
   disabled,
   mutationPending,
+  onSortChange,
   onFilterChange,
   onEdit,
   onDelete,
@@ -102,17 +109,29 @@ export function DataTable({
     primaryKeys.every((column) => !column.readOnly && !/date|time|year|float|double/i.test(column.type));
   const columns: DataColumn[] = table.columns.map((column, columnIndex) => ({
     key: `column-${columnIndex}`,
+    sortDirection: sort?.column === column.name ? sort.direction : 'none',
     header: (
       <div className="grid gap-1 py-1">
-        <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          className="group flex min-w-0 items-center gap-1.5 rounded-sm text-left transition-colors enabled:cursor-pointer hover:text-(--vscode-foreground) focus-visible:outline-(--vscode-focusBorder)"
+          disabled={disabled}
+          onClick={() =>
+            onSortChange({
+              column: column.name,
+              direction: sort?.column === column.name && sort.direction === 'ascending' ? 'descending' : 'ascending',
+            })
+          }
+        >
           {column.primaryKey && <Icon name="key" size="sm" className="text-(--vscode-symbolIcon-keywordForeground)" />}
           <span className="max-w-64 truncate font-medium text-(--vscode-foreground)" title={column.name}>
             {column.name}
           </span>
+          <SortIndicator direction={sort?.column === column.name ? sort.direction : null} />
           <span className="ml-auto max-w-32 truncate font-mono text-xs font-normal" title={column.type}>
             {column.type || 'unknown'}
           </span>
-        </div>
+        </button>
         {isDatabaseBooleanColumn(column) ? (
           <Select
             className="w-full"
@@ -231,6 +250,7 @@ export function DataTable({
                   column.headerClassName,
                 )}
                 scope="col"
+                aria-sort={column.sortDirection}
               >
                 {column.header}
               </th>

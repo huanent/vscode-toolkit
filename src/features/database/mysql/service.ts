@@ -22,12 +22,13 @@ import type { AssetFormValues, AssetRequest, AssetViewEntry } from '@/features/a
 import { AssetService, type AssetRecord } from '@/features/assets/service';
 import type { DatabaseProvider } from '@/features/database/database-provider';
 import { createMysqlUri, mysqlEditorViewType } from '@/features/database/mysql/editor';
-import { buildMysqlCreateTableStatement, isSystemDatabase } from '@/features/database/mysql/schema';
+import { buildMysqlCreateTableStatement, isSystemDatabase, quoteMysqlIdentifier } from '@/features/database/mysql/schema';
 import { changeMysqlIndex, readMysqlIndexes } from '@/features/database/mysql/table-index';
 import { updateMysqlTableSchema } from '@/features/database/mysql/table-schema';
 import type { CredentialService } from '@/features/credential/service';
 import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
+import { buildTableOrder } from '@/features/database/table-order';
 import type { SshService } from '@/features/ssh/ssh-service';
 import type { StorageScope } from '@/shared/storage-scope';
 
@@ -243,6 +244,7 @@ export class MysqlService implements DatabaseProvider {
       }));
       const { where, parameters, active } = buildTableFilter(columns, filters, 'mysql');
       const whereClause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+      const order = buildTableOrder(columns, filters?.sort, quoteMysqlIdentifier);
 
       let rowCount = counts?.rowCount ?? 0;
       if (!counts)
@@ -269,7 +271,7 @@ export class MysqlService implements DatabaseProvider {
       const offset = (filters?.page ?? 0) * databaseTablePageSize;
       const [rows] = await connection.query(
         {
-          sql: `SELECT * FROM ${escapeId(tableName)}${whereClause} LIMIT ${databaseTablePageSize} OFFSET ${offset}`,
+          sql: `SELECT * FROM ${escapeId(tableName)}${whereClause}${order} LIMIT ${databaseTablePageSize} OFFSET ${offset}`,
           rowsAsArray: true,
           timeout: 60000,
         },

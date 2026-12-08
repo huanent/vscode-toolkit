@@ -23,6 +23,7 @@ import {
 } from '@/features/database/postgresql/table-index';
 import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
+import { buildTableOrder } from '@/features/database/table-order';
 
 interface CatalogColumn extends DatabaseColumn {
   tableName: string;
@@ -82,8 +83,7 @@ export class PostgresqlTableService {
       };
       const rowCount = counts?.rowCount ?? await count();
       const filteredRowCount = active ? (counts?.filteredRowCount ?? await count(clause, parameters)) : undefined;
-      const keys = columns.filter(({ primaryKey }) => primaryKey).map(({ name: key }) => quote(key));
-      const order = keys.length ? ` ORDER BY ${keys.join(', ')}` : '';
+      const order = buildTableOrder(columns, filters?.sort, quote, true);
       const page = filters?.page ?? 0;
       const offset = Math.min(page, Math.max(0, Math.ceil((filteredRowCount ?? rowCount) / databaseTablePageSize) - 1)) * databaseTablePageSize;
       const { rows } = await client.query<unknown[]>({

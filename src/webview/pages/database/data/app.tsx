@@ -107,8 +107,10 @@ function App() {
           <DataTable
             table={table}
             filters={columnFilters}
+            sort={table.displayedSort}
             disabled={busy}
             mutationPending={mutationPending}
+            onSortChange={data.sortBy}
             onFilterChange={data.setColumnFilter}
             onEdit={data.openEditor}
             onDelete={(original) => data.mutate({ operation: 'delete', values: {}, original })}

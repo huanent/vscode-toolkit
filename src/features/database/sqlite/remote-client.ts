@@ -23,6 +23,7 @@ import {
 import { quoteIdentifier } from '@/features/database/sqlite-schema';
 import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
+import { buildTableOrder } from '@/features/database/table-order';
 import { parseSqliteIndexes, planSqliteIndexChange, sqliteIndexQuery } from '@/features/database/sqlite/table-index';
 
 type Row = Record<string, DatabaseCellValue>;
@@ -123,6 +124,7 @@ export class RemoteSqliteClient {
     );
     const table = quoteIdentifier(tableName);
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    const order = buildTableOrder(columns, filters?.sort, (name) => `${table}.${quoteIdentifier(name)}`);
     const offset = (filters?.page ?? 0) * databaseTablePageSize;
     if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid table page.');
     const selected = preview
@@ -138,7 +140,7 @@ export class RemoteSqliteClient {
           ? `SELECT COUNT(*) AS count FROM ${table}${where}`
           : `SELECT ${counts.filteredRowCount} AS count`
         : 'SELECT 0 AS count',
-      `SELECT ${selected} FROM ${table}${where} LIMIT ${databaseTablePageSize} OFFSET ${offset}`,
+      `SELECT ${selected} FROM ${table}${where}${order} LIMIT ${databaseTablePageSize} OFFSET ${offset}`,
     ]);
     return {
       name: tableName,

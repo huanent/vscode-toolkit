@@ -50,9 +50,15 @@ export const sqliteOverviewRowCountLimit = 1000;
 
 export type DatabaseTableCounts = Pick<DatabaseTable, 'rowCount' | 'filteredRowCount'>;
 
+export interface DatabaseTableSort {
+  column: string;
+  direction: 'ascending' | 'descending';
+}
+
 export interface DatabaseTableFilters {
   search?: string;
   columns?: Record<string, string>;
+  sort?: DatabaseTableSort;
   page?: number;
   revision?: number;
 }
@@ -136,13 +142,18 @@ export function isDatabaseTableFilterRequest(value: unknown): value is DatabaseT
   const message = value as Partial<DatabaseTableFilterRequest>;
   if (message.type !== 'filterTable' || !Number.isSafeInteger(message.requestId)) return false;
   if (!message.filters || typeof message.filters !== 'object') return false;
-  const { search, columns, page, revision } = message.filters;
+  const { search, columns, sort, page, revision } = message.filters;
   return (
     (search === undefined || typeof search === 'string') &&
     (columns === undefined ||
       (typeof columns === 'object' &&
         columns !== null &&
         Object.values(columns).every((filter) => typeof filter === 'string'))) &&
+    (sort === undefined ||
+      (typeof sort === 'object' &&
+        sort !== null &&
+        typeof sort.column === 'string' &&
+        (sort.direction === 'ascending' || sort.direction === 'descending'))) &&
     (page === undefined || (Number.isSafeInteger(page) && page >= 0)) &&
     (revision === undefined || (Number.isSafeInteger(revision) && revision >= 0))
   );
