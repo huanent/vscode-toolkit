@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout repository
@@ -30,6 +31,4 @@ jobs:
         run: npm run compile
 
       - name: Publish extension
-        run: npm run publish -- --skip-duplicate --pat "$VSCE_PAT"
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npm run publish -- --oidc --skip-duplicate
