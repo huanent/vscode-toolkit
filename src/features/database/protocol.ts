@@ -252,7 +252,18 @@ export interface DeleteDatabaseMessage {
   database: string;
 }
 
+export interface TableTrigger {
+  name: string;
+  sql: string;
+}
+
+export type TableTriggerChange =
+  | { operation: 'create'; sql: string }
+  | { operation: 'update'; original: TableTrigger; sql: string }
+  | { operation: 'delete'; original: TableTrigger };
+
 export type DatabaseWebviewMessage =
   | { type: 'schemaUpdateResult'; success: boolean }
   | { type: 'tableIndexesResult'; requestId: string; indexes?: TableIndex[] }
+  | { type: 'tableTriggersResult'; requestId: string; triggers?: TableTrigger[]; success: boolean }
   | { type: 'databaseOperationResult'; success: boolean };

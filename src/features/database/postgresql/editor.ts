@@ -104,6 +104,14 @@ export function registerPostgresqlEditor(context: vscode.ExtensionContext, servi
               const { database, schema } = requireSelection();
               await tables.changeIndex(await service.requireAsset(assetId), database, schema, table, change);
             },
+            readTriggers: async (table) => {
+              const { database, schema } = requireSelection();
+              return tables.readTriggers(await service.requireAsset(assetId), database, schema, table);
+            },
+            changeTrigger: async (table, change) => {
+              const { database, schema } = requireSelection();
+              await tables.changeTrigger(await service.requireAsset(assetId), database, schema, table, change);
+            },
           })) return;
           const selection = selections.get(key);
           switch (message.type) {

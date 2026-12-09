@@ -216,6 +216,8 @@ export function registerMysqlEditor(
             readDatabase: () => mysqlService.readDatabaseDocument(assetId, requireActiveDatabase()),
             readIndexes: (table) => mysqlService.readIndexes(assetId, requireActiveDatabase(), table),
             changeIndex: (table, change) => mysqlService.changeIndex(assetId, requireActiveDatabase(), table, change),
+            readTriggers: (table) => mysqlService.readTriggers(assetId, requireActiveDatabase(), table),
+            changeTrigger: (table, change) => mysqlService.changeTrigger(assetId, requireActiveDatabase(), table, change),
           });
         }
       });

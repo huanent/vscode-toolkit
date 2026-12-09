@@ -5,10 +5,14 @@ import type {
   DatabaseTableColumnDefinition,
   TableIndex,
   TableIndexChange,
+  TableTrigger,
+  TableTriggerChange,
+  DatabaseWebviewMessage,
   UpdateTableSchemaOptions,
 } from '@/features/database/protocol';
 import { showOperationError } from '@/host/utils/show-operation-error';
 import { isTableIndexChange } from '@/features/database/table-index';
+import { isTableTriggerChange } from '@/features/database/table-trigger';
 
 export interface TableSchemaOperations {
   createTable(options: CreateTableOptions): Promise<void>;
@@ -16,6 +20,8 @@ export interface TableSchemaOperations {
   readDatabase(): Promise<DatabaseDocument>;
   readIndexes(table: string): Promise<TableIndex[]>;
   changeIndex(table: string, change: TableIndexChange): Promise<void>;
+  readTriggers(table: string): Promise<TableTrigger[]>;
+  changeTrigger(table: string, change: TableTriggerChange): Promise<void>;
 }
 
 export async function handleTableSchemaMessage(
@@ -24,6 +30,33 @@ export async function handleTableSchemaMessage(
   operations: TableSchemaOperations,
 ): Promise<boolean> {
   if (typeof message !== 'object' || message === null || !('type' in message)) return false;
+  if (message.type === 'readTableTriggers' || message.type === 'changeTableTrigger') {
+    if (!('requestId' in message) || typeof message.requestId !== 'string') {
+      showOperationError('Invalid trigger request ID.');
+      return true;
+    }
+    const result: Extract<DatabaseWebviewMessage, { type: 'tableTriggersResult' }> = {
+      type: 'tableTriggersResult', requestId: message.requestId, success: false,
+    };
+    try {
+      if (!('tableName' in message) || typeof message.tableName !== 'string' || !message.tableName.trim() || message.tableName.includes('\0')) {
+        throw new Error('Invalid table name.');
+      }
+      if (message.type === 'changeTableTrigger') {
+        if (!('change' in message) || !isTableTriggerChange(message.change)) throw new Error('Invalid trigger definition.');
+        const change = message.change;
+        if (change.operation !== 'delete' || await window.showWarningMessage(
+          `Delete trigger "${change.original.name}"?`, { modal: true }, 'Delete',
+        ) === 'Delete') await operations.changeTrigger(message.tableName, change);
+      }
+      result.success = true;
+      result.triggers = await operations.readTriggers(message.tableName);
+    } catch (error) {
+      showOperationError(error);
+    }
+    await webview.postMessage(result);
+    return true;
+  }
   if (message.type === 'readTableIndexes' || message.type === 'changeTableIndex') {
     if (!('requestId' in message) || typeof message.requestId !== 'string') {
       showOperationError('Invalid index request ID.');

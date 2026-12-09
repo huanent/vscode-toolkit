@@ -14,6 +14,7 @@ import type {
   DatabaseTableCounts,
   TableIndex,
   TableIndexChange,
+  TableTriggerChange,
   UpdateSqliteTableSchemaOptions,
 } from '@/features/database/protocol';
 import { buildSqliteCreateTableStatement } from '@/features/database/sqlite-schema';
@@ -120,6 +121,20 @@ export async function changeSqliteIndex(uri: vscode.Uri, table: string, change: 
   const client = remote(uri);
   if (client) return client.changeIndex(uri, table, change);
   return withSqliteFile(uri, 'write', (file) => runSqliteOperation('changeSqliteIndex', [file, table, change]));
+}
+
+export async function readSqliteTriggers(uri: vscode.Uri, table: string) {
+  validateSqliteUri(uri);
+  const client = remote(uri);
+  if (client) return client.readTriggers(uri, table);
+  return withSqliteFile(uri, 'read', (file) => runSqliteOperation('readSqliteTriggers', [file, table]));
+}
+
+export async function changeSqliteTrigger(uri: vscode.Uri, table: string, change: TableTriggerChange): Promise<void> {
+  validateSqliteUri(uri);
+  const client = remote(uri);
+  if (client) return client.changeTrigger(uri, table, change);
+  return withSqliteFile(uri, 'write', (file) => runSqliteOperation('changeSqliteTrigger', [file, table, change]));
 }
 
 export async function deleteSqliteTable(uri: vscode.Uri, tableName: string): Promise<void> {

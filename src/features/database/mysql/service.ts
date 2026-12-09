@@ -17,6 +17,7 @@ import {
   type DatabaseTableCounts,
   type UpdateTableSchemaOptions,
   type TableIndexChange,
+  type TableTriggerChange,
 } from '@/features/database/protocol';
 import type { AssetFormValues, AssetRequest, AssetViewEntry } from '@/features/assets/protocol';
 import { AssetService, type AssetRecord } from '@/features/assets/service';
@@ -24,6 +25,7 @@ import type { DatabaseProvider } from '@/features/database/database-provider';
 import { createMysqlUri, mysqlEditorViewType } from '@/features/database/mysql/editor';
 import { buildMysqlCreateTableStatement, isSystemDatabase, quoteMysqlIdentifier } from '@/features/database/mysql/schema';
 import { changeMysqlIndex, readMysqlIndexes } from '@/features/database/mysql/table-index';
+import { changeMysqlTrigger, readMysqlTriggers } from '@/features/database/mysql/table-trigger';
 import { updateMysqlTableSchema } from '@/features/database/mysql/table-schema';
 import type { CredentialService } from '@/features/credential/service';
 import { buildRowMutation } from '@/features/database/row-mutation';
@@ -421,6 +423,16 @@ export class MysqlService implements DatabaseProvider {
   async changeIndex(assetId: string, database: string, table: string, change: TableIndexChange): Promise<void> {
     const asset = await this.requireAsset(assetId);
     await this.withConnection(asset, database, undefined, (connection) => changeMysqlIndex(connection, database, table, change));
+  }
+
+  async readTriggers(assetId: string, database: string, table: string) {
+    const asset = await this.requireAsset(assetId);
+    return this.withConnection(asset, database, undefined, (connection) => readMysqlTriggers(connection, database, table));
+  }
+
+  async changeTrigger(assetId: string, database: string, table: string, change: TableTriggerChange): Promise<void> {
+    const asset = await this.requireAsset(assetId);
+    await this.withConnection(asset, database, undefined, (connection) => changeMysqlTrigger(connection, database, table, change));
   }
 
   async query(

@@ -12,6 +12,7 @@ import { Input } from '@/webview/components/ui/input';
 import { TabPanel, Tabs } from '@/webview/components/ui/tabs';
 import { postToHost } from '@/webview/utils/host-data';
 import { TableIndexEditor } from './table-index-editor';
+import { TableTriggerEditor } from './table-trigger-editor';
 
 interface EditableColumn {
   id: string;
@@ -75,6 +76,8 @@ export function TableSchemaDialog({ open, onOpenChange, table, engine, onClose }
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState('columns');
   const [indexBusy, setIndexBusy] = useState(false);
+  const [triggerBusy, setTriggerBusy] = useState(false);
+  const schemaBusy = isSubmitting || indexBusy || triggerBusy;
   const [columnDraft, setColumnDraft] = useState<EditableColumn>();
 
   useEffect(() => {
@@ -265,12 +268,12 @@ export function TableSchemaDialog({ open, onOpenChange, table, engine, onClose }
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!isSubmitting && !indexBusy && !columnDraft) onOpenChange(nextOpen);
+        if (!schemaBusy && !columnDraft) onOpenChange(nextOpen);
       }}
       title={table ? `Edit Schema: ${table.name}` : 'Create Table'}
       className="w-176 max-w-full max-h-full"
       form={activeTab === 'columns' ? 'table-schema-form' : undefined}
-      pending={isSubmitting || indexBusy}
+      pending={schemaBusy}
       saveDisabled={Boolean(validationError || columnDraft)}
       saveLabel={table ? 'Save' : 'Create Table'}
     >
@@ -279,8 +282,8 @@ export function TableSchemaDialog({ open, onOpenChange, table, engine, onClose }
           <FormItem name="tableName" label="Table Name">
             <Input
               id="schema-table-name"
-              value={activeTab === 'indexes' && table ? table.name : tableName}
-              readOnly={activeTab === 'indexes'}
+              value={activeTab !== 'columns' && table ? table.name : tableName}
+              readOnly={activeTab !== 'columns'}
               onChange={(e) => {
                 setTableName(e.target.value);
                 setError(null);
@@ -291,14 +294,15 @@ export function TableSchemaDialog({ open, onOpenChange, table, engine, onClose }
 
           {table ? (
             <Tabs
-              tabs={[{ id: 'columns', label: 'Columns' }, { id: 'indexes', label: 'Indexes' }]}
+              tabs={[{ id: 'columns', label: 'Columns' }, { id: 'indexes', label: 'Indexes' }, { id: 'triggers', label: 'Triggers' }]}
               activeTabId={activeTab}
               onChange={(tab) => {
-                if (!isSubmitting && !indexBusy) setActiveTab(tab);
+                if (!schemaBusy) setActiveTab(tab);
               }}
             >
               <TabPanel tabId="columns">{columnFields}</TabPanel>
               <TabPanel tabId="indexes"><TableIndexEditor table={table} onBusyChange={setIndexBusy} /></TabPanel>
+              <TabPanel tabId="triggers"><TableTriggerEditor table={table.name} engine={engine} onBusyChange={setTriggerBusy} /></TabPanel>
             </Tabs>
           ) : columnFields}
         </fieldset>

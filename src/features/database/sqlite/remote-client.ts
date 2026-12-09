@@ -18,6 +18,7 @@ import {
   type DatabaseTableCounts,
   type DatabaseTableFilters,
   type TableIndexChange,
+  type TableTriggerChange,
   type UpdateSqliteTableSchemaOptions,
 } from '@/features/database/protocol';
 import { quoteIdentifier } from '@/features/database/sqlite-schema';
@@ -25,6 +26,7 @@ import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
 import { buildTableOrder } from '@/features/database/table-order';
 import { parseSqliteIndexes, planSqliteIndexChange, sqliteIndexQuery } from '@/features/database/sqlite/table-index';
+import { parseSqliteTriggers, planSqliteTriggerChange, sqliteTriggerQuery } from '@/features/database/sqlite/table-trigger';
 
 type Row = Record<string, DatabaseCellValue>;
 
@@ -220,6 +222,15 @@ export class RemoteSqliteClient {
   async changeIndex(uri: vscode.Uri, table: string, change: TableIndexChange): Promise<void> {
     const statements = planSqliteIndexChange(table, change, await this.readIndexes(uri, table));
     if (statements.length) await this.execute(uri, statements, true);
+  }
+
+  async readTriggers(uri: vscode.Uri, table: string) {
+    const [rows] = await this.execute(uri, [sqliteTriggerQuery(table)]);
+    return parseSqliteTriggers(rows);
+  }
+
+  async changeTrigger(uri: vscode.Uri, table: string, change: TableTriggerChange): Promise<void> {
+    await this.execute(uri, planSqliteTriggerChange(table, change), true);
   }
 
   private async columns(uri: vscode.Uri, tableName: string): Promise<DatabaseColumn[]> {

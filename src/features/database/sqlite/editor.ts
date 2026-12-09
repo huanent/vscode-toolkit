@@ -14,10 +14,12 @@ import { registerSqliteQueryEditor } from './query-editor';
 import {
   createSqliteTableUri,
   changeSqliteIndex,
+  changeSqliteTrigger,
   createSqliteTable,
   deleteSqliteTable,
   readSqliteDatabase,
   readSqliteIndexes,
+  readSqliteTriggers,
   readSqliteTable,
   mutateSqliteTableRow,
   updateSqliteTableSchema,
@@ -119,6 +121,8 @@ export function registerSqliteEditor(context: vscode.ExtensionContext, tasks: Re
             readDatabase: () => readSqliteDatabase(uri),
             readIndexes: (table) => readSqliteIndexes(uri, table),
             changeIndex: (table, change) => changeSqliteIndex(uri, table, change),
+            readTriggers: (table) => readSqliteTriggers(uri, table),
+            changeTrigger: (table, change) => changeSqliteTrigger(uri, table, change),
           });
         }
       });

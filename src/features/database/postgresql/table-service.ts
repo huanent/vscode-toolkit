@@ -11,6 +11,7 @@ import {
   type DatabaseTableFilters,
   type PostgresqlConnectionConfiguration,
   type TableIndexChange,
+  type TableTriggerChange,
   type UpdateTableSchemaOptions,
 } from '@/features/database/protocol';
 import { normalizePostgresqlCell, type PostgresqlService } from '@/features/database/postgresql/service';
@@ -21,6 +22,7 @@ import {
   readPostgresqlIndexes,
   validatePostgresqlIdentifier as validateIdentifier,
 } from '@/features/database/postgresql/table-index';
+import { changePostgresqlTrigger, readPostgresqlTriggers } from '@/features/database/postgresql/table-trigger';
 import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
 import { buildTableOrder } from '@/features/database/table-order';
@@ -130,6 +132,15 @@ export class PostgresqlTableService {
   async changeIndex(asset: PostgresqlConnectionConfiguration, database: string, schema: string, table: string, change: TableIndexChange): Promise<void> {
     await this.service.withConnection(asset, database, (client) =>
       transaction(client, () => changePostgresqlIndex(client, schema, table, change)));
+  }
+
+  async readTriggers(asset: PostgresqlConnectionConfiguration, database: string, schema: string, table: string) {
+    return this.service.withConnection(asset, database, (client) => readPostgresqlTriggers(client, schema, table));
+  }
+
+  async changeTrigger(asset: PostgresqlConnectionConfiguration, database: string, schema: string, table: string, change: TableTriggerChange): Promise<void> {
+    await this.service.withConnection(asset, database, (client) =>
+      transaction(client, () => changePostgresqlTrigger(client, schema, table, change)));
   }
 
   async updateTableSchema(asset: PostgresqlConnectionConfiguration, database: string, schema: string, options: UpdateTableSchemaOptions): Promise<void> {

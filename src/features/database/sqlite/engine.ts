@@ -14,6 +14,7 @@ import {
   type DatabaseTableFilters,
   type DatabaseTableCounts,
   type TableIndexChange,
+  type TableTriggerChange,
   type UpdateSqliteTableSchemaOptions,
 } from '@/features/database/protocol';
 import { quoteIdentifier } from '@/features/database/sqlite-schema';
@@ -21,6 +22,7 @@ import { buildRowMutation } from '@/features/database/row-mutation';
 import { buildTableFilter } from '@/features/database/table-filter';
 import { buildTableOrder } from '@/features/database/table-order';
 import { parseSqliteIndexes, planSqliteIndexChange, sqliteIndexQuery } from '@/features/database/sqlite/table-index';
+import { parseSqliteTriggers, planSqliteTriggerChange, sqliteTriggerQuery } from '@/features/database/sqlite/table-trigger';
 
 const maxPreviewColumns = 50;
 const maxQueryResultRows = 1000;
@@ -39,6 +41,24 @@ export function changeSqliteIndex(databasePath: string, table: string, change: T
   try {
     const indexes = parseSqliteIndexes(database.prepare(sqliteIndexQuery(table)).all());
     for (const sql of planSqliteIndexChange(table, change, indexes)) database.exec(sql);
+  } finally {
+    database.close();
+  }
+}
+
+export function readSqliteTriggers(databasePath: string, table: string) {
+  const database = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    return parseSqliteTriggers(database.prepare(sqliteTriggerQuery(table)).all());
+  } finally {
+    database.close();
+  }
+}
+
+export function changeSqliteTrigger(databasePath: string, table: string, change: TableTriggerChange): void {
+  const database = new DatabaseSync(databasePath);
+  try {
+    for (const sql of planSqliteTriggerChange(table, change)) database.exec(sql);
   } finally {
     database.close();
   }
