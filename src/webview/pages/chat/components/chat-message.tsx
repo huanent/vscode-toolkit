@@ -86,7 +86,7 @@ export const ChatMessage = memo(
                   ),
                   table: ({ children }) => (
                     <div className="max-w-full overflow-x-auto">
-                      <table className="w-full border-collapse text-left text-xs">{children}</table>
+                      <table className="w-full border-collapse text-left">{children}</table>
                     </div>
                   ),
                   th: ({ children }) => (

@@ -24,6 +24,11 @@ function copyMessage(index: number): void {
   request({ type: 'copy', index });
 }
 
+function canScrollToLatest(container: HTMLDivElement): boolean {
+  const maxScrollTop = container.scrollHeight - container.clientHeight;
+  return maxScrollTop > 0 && maxScrollTop - container.scrollTop > 2;
+}
+
 function ChatEmpty() {
   const [proverb] = useState(() => chatProverbs[Math.floor(Math.random() * chatProverbs.length)]);
   return <Empty icon="comment-discussion" title={proverb} />;
@@ -56,6 +61,7 @@ function Chat({ data }: { data: ChatData }) {
   const [editing, setEditing] = useState<{ chatId: string; index: number; content: string }>();
   const [insertion, setInsertion] = useState<{ content: string; id: number }>();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const modelId =
@@ -84,12 +90,26 @@ function Chat({ data }: { data: ChatData }) {
   }, [data.chat.id]);
 
   useEffect(() => {
-    if (followRef.current && scrollRef.current) {
-      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight });
-      lastScrollTopRef.current = scrollRef.current.scrollTop;
+    const container = scrollRef.current;
+    if (container) {
+      if (followRef.current) {
+        container.scrollTo({ top: container.scrollHeight });
+        lastScrollTopRef.current = container.scrollTop;
+      }
+      setAwayFromBottom(canScrollToLatest(container));
     }
     updateActiveAnchor();
   }, [data.chat.messages]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    const messages = messagesRef.current;
+    if (!container || !messages) return;
+    const observer = new ResizeObserver(() => setAwayFromBottom(canScrollToLatest(container)));
+    observer.observe(container);
+    observer.observe(messages);
+    return () => observer.disconnect();
+  }, []);
 
   function updateActiveAnchor(): void {
     const container = scrollRef.current;
@@ -180,12 +200,13 @@ function Chat({ data }: { data: ChatData }) {
               const container = scrollRef.current;
               const target = container?.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
               if (!container || !target) return;
-              followRef.current = false;
               container.scrollTo({
                 top: container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top,
               });
               lastScrollTopRef.current = container.scrollTop;
-              setAwayFromBottom(container.scrollHeight - container.scrollTop - container.clientHeight > 2);
+              const away = canScrollToLatest(container);
+              followRef.current = !away;
+              setAwayFromBottom(away);
             }}
           />
           <div
@@ -193,17 +214,18 @@ function Chat({ data }: { data: ChatData }) {
             className="h-full w-full min-w-0 overflow-y-auto px-3"
             onScroll={(event) => {
               const target = event.currentTarget;
-              if (target.scrollTop < lastScrollTopRef.current) {
-                followRef.current = false;
-              } else if (target.scrollHeight - target.scrollTop - target.clientHeight <= 2) {
+              const away = canScrollToLatest(target);
+              if (!away) {
                 followRef.current = true;
+              } else if (target.scrollTop < lastScrollTopRef.current) {
+                followRef.current = false;
               }
               lastScrollTopRef.current = target.scrollTop;
-              setAwayFromBottom(!followRef.current);
+              setAwayFromBottom(away);
               updateActiveAnchor();
             }}
           >
-            <div className="flex min-h-full w-full flex-col gap-6 py-6">
+            <div ref={messagesRef} className="flex min-h-full w-full flex-col gap-6 py-6">
               {data.chat.id && data.chat.messages.length === 0 && !busy && (
                 <div className="flex flex-1 items-center justify-center text-xs">
                   <ChatEmpty key={data.chat.id} />
