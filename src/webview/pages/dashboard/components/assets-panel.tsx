@@ -98,6 +98,7 @@ function toAssetRequest(item: TreeFileItem): AssetRequest | undefined {
     type: 'assetAction',
     action: context.assetTable ? 'preview' : 'connect',
     id: String(context.assetId),
+    assetType: typeof context.assetType === 'string' ? context.assetType : undefined,
     database: typeof context.assetDatabase === 'string' ? context.assetDatabase : undefined,
     table: typeof context.assetTable === 'string' ? context.assetTable : undefined,
   };

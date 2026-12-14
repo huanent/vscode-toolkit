@@ -144,6 +144,7 @@ export function createAssetsView(
     void vscode.window.setStatusBarMessage('AI reference copied to clipboard', 2000);
   };
   const act = async (request: AssetRequest) => {
+    let connectingSsh = request.action === 'connect' && request.assetType === 'ssh';
     try {
       if (request.action === 'add') {
         const selected = request.assetType
@@ -158,6 +159,7 @@ export function createAssetsView(
       }
       if (!request.id) return;
       const asset = await service.get(request.id);
+      connectingSsh = request.action === 'connect' && asset.type === 'ssh';
       if (request.action === 'edit') {
         openAssetEditor(context, service, providerFor(asset.type), refresh, credentials, asset);
         return;
@@ -185,9 +187,14 @@ export function createAssetsView(
       } else {
         await providerFor(asset.type).execute(asset, request);
       }
+      connectingSsh = false;
       await refresh();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (connectingSsh) {
+        vscode.window.setStatusBarMessage(`SSH error: ${message}`, 5000);
+        return;
+      }
       await vscode.window.showErrorMessage(message, { modal: true });
     }
   };

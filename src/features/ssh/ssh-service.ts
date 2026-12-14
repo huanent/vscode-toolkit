@@ -513,28 +513,21 @@ export class SshService implements AssetProvider {
   }
 
   async execute(record: AssetRecord, request: AssetRequest): Promise<void> {
-    const asset = requireSshConfiguration(record);
     if (request.action === 'sftp') {
+      const asset = requireSshConfiguration(record);
       await vscode.commands.executeCommand('toolkit.sftp.open', asset.id);
       return;
     }
     if (request.action !== 'connect') throw new Error('Unsupported SSH operation.');
-    const credentials = await this.credentials.list();
-    const credential = credentials.find((c) => c.id === asset.credentialId);
-    if (!credential) throw new Error('Credential not found.');
-    if (credential.type === 'apiKey') throw new Error('SSH requires a password or private key credential.');
-    if (!asset.username && !credential.username) throw new Error('SSH username is required.');
-    if (credential.type === 'password' && !credential.password) throw new Error('SSH password is required.');
-    if (credential.type === 'privateKey' && !credential.privateKey) throw new Error('SSH private key is required.');
-    const pty = new SshPseudoterminal(() => this.connectClient(asset.id));
+    const pty = new SshPseudoterminal(() => this.connectClient(record.id));
     const terminal = vscode.window.createTerminal({
-      name: formatTabTitle(asset.name, record.folder),
+      name: formatTabTitle(record.name, record.folder),
       pty,
       location: vscode.TerminalLocation.Editor,
     });
-    const terminals = this.terminals.get(asset.id) ?? new Set<vscode.Terminal>();
+    const terminals = this.terminals.get(record.id) ?? new Set<vscode.Terminal>();
     terminals.add(terminal);
-    this.terminals.set(asset.id, terminals);
+    this.terminals.set(record.id, terminals);
     terminal.show();
   }
 

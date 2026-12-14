@@ -22,7 +22,8 @@ export function registerSftpEditor(context: vscode.ExtensionContext, ssh: SshSer
       try {
         await ssh.execute(await assets.get(entry[0]), { type: 'assetAction', action: 'connect' });
       } catch (error) {
-        showOperationError(error);
+        const message = error instanceof Error ? error.message : String(error);
+        vscode.window.setStatusBarMessage(`SSH error: ${message}`, 5000);
       }
     }),
     vscode.commands.registerCommand('toolkit.sftp.copyPath', async (value: unknown) => {
