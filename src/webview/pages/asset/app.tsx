@@ -40,6 +40,7 @@ function AssetForm({ data }: { data: AssetEditorData }) {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  const containerTarget = values.container?.sshAssetId;
   const tabs = [
     {
       id: 'connection',
@@ -63,11 +64,26 @@ function AssetForm({ data }: { data: AssetEditorData }) {
             id: 'proxy',
             label: 'Proxy',
             panel: (
-              <ProxyPanel
-                value={values.proxyAssetIds}
-                connections={data.assets}
-                onChange={(proxyAssetIds) => update({ proxyAssetIds })}
-              />
+              data.capabilities.container && !containerTarget ? (
+                <p className="text-(--vscode-descriptionForeground)">
+                  Select an SSH asset on the Connection tab to add jump hosts.
+                </p>
+              ) : (
+                <>
+                  {data.capabilities.container && (
+                    <p className="mb-2 text-(--vscode-descriptionForeground)">
+                      These jump hosts are used before any jump hosts configured on the selected SSH asset.
+                    </p>
+                  )}
+                  <ProxyPanel
+                    value={values.proxyAssetIds}
+                    connections={
+                      containerTarget ? data.assets.filter((asset) => asset.id !== containerTarget) : data.assets
+                    }
+                    onChange={(proxyAssetIds) => update({ proxyAssetIds })}
+                  />
+                </>
+              )
             ),
           },
         ]

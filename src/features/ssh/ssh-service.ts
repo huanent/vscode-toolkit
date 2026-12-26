@@ -18,6 +18,8 @@ interface SshClientSession {
   close(): void;
 }
 
+type SshCommandTarget = string | { assetId: string; proxyAssetIds?: string[] };
+
 export class SshService implements AssetProvider {
   readonly type = 'ssh';
   readonly label = 'SSH';
@@ -70,13 +72,13 @@ export class SshService implements AssetProvider {
   }
 
   async runCommand(
-    assetId: string,
+    target: SshCommandTarget,
     command: string,
     signal?: AbortSignal,
     onOutput?: (data: Buffer) => void,
     input?: string,
   ): Promise<{ stdout: string; stderr: string; exitCode?: number }> {
-    return this.runSessionCommand(assetId, command, false, signal, onOutput, input);
+    return this.runSessionCommand(target, command, false, signal, onOutput, input);
   }
 
   async runLoginCommand(
@@ -89,7 +91,7 @@ export class SshService implements AssetProvider {
   }
 
   private async runSessionCommand(
-    assetId: string,
+    target: SshCommandTarget,
     command: string,
     loginShell: boolean,
     signal?: AbortSignal,
@@ -97,7 +99,7 @@ export class SshService implements AssetProvider {
     input?: string,
   ): Promise<{ stdout: string; stderr: string; exitCode?: number }> {
     if (!command.trim()) throw new Error('Enter an SSH command.');
-    return this.withSession(assetId, signal, (session, resolve, reject) => {
+    return this.withSession(target, signal, (session, resolve, reject) => {
       const onChannel = (error: Error | undefined, channel: ClientChannel) => {
         if (error) {
           session.close();
@@ -325,11 +327,12 @@ export class SshService implements AssetProvider {
   }
 
   private async withSession<T>(
-    assetId: string,
+    target: SshCommandTarget,
     signal: AbortSignal | undefined,
     run: (session: SshClientSession, resolve: (value: T) => void, reject: (error: Error) => void) => void,
   ): Promise<T> {
-    const session = await this.connectClient(assetId, new Set(), signal);
+    const { assetId, proxyAssetIds } = typeof target === 'string' ? { assetId: target } : target;
+    const session = await this.connectClient(assetId, new Set(), signal, undefined, proxyAssetIds);
     let cleanup = () => {};
     try {
       return await new Promise<T>((resolve, reject) => {
@@ -360,11 +363,12 @@ export class SshService implements AssetProvider {
     proxyChain = new Set<string>(),
     signal?: AbortSignal,
     upstreamSession?: SshClientSession,
+    proxyAssetIds: string[] = [],
   ): Promise<SshClientSession> {
     signal?.throwIfAborted();
-    if (proxyChain.has(assetId)) throw new Error('SSH proxy chain contains a cycle.');
-    const nextProxyChain = new Set(proxyChain).add(assetId);
     const asset = requireSshConfiguration(await this.assets.get(assetId));
+    if (proxyChain.has(asset.id)) throw new Error('SSH proxy chain contains a cycle.');
+    const nextProxyChain = new Set(proxyChain).add(asset.id);
     const credential = (await this.credentials.list()).find((candidate) => candidate.id === asset.credentialId);
     if (!credential) throw new Error('Credential not found.');
     if (credential.type === 'apiKey') throw new Error('SSH requires a password or private key credential.');
@@ -391,7 +395,7 @@ export class SshService implements AssetProvider {
 
     let proxySession = upstreamSession;
     try {
-      for (const proxyAssetId of asset.proxyAssetIds ?? []) {
+      for (const proxyAssetId of [...proxyAssetIds, ...(asset.proxyAssetIds ?? [])]) {
         proxySession = await this.connectClient(proxyAssetId, nextProxyChain, signal, proxySession);
       }
       if (proxySession) {
@@ -547,9 +551,9 @@ export class SshService implements AssetProvider {
   async validateProxyChain(assetId: string, proxyAssetIds: string[] = []): Promise<void> {
     const visit = async (ids: string[], ancestors: Set<string>): Promise<void> => {
       for (const id of ids) {
-        if (ancestors.has(id)) throw new Error('SSH proxy chain contains a cycle.');
         const proxy = requireSshConfiguration(await this.assets.get(id));
-        await visit(proxy.proxyAssetIds ?? [], new Set(ancestors).add(id));
+        if (ancestors.has(proxy.id)) throw new Error('SSH proxy chain contains a cycle.');
+        await visit(proxy.proxyAssetIds ?? [], new Set(ancestors).add(proxy.id));
       }
     };
     await visit(proxyAssetIds, new Set([assetId]));

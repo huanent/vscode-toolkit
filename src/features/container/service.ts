@@ -12,6 +12,7 @@ import { containerEditorViewType, createContainerUri } from './editor';
 
 export interface ContainerAsset extends AssetRecord, ContainerSettings {
   type: 'container';
+  proxyAssetIds?: string[];
 }
 
 const executeFile = promisify(execFile);
@@ -20,7 +21,7 @@ export class ContainerService implements AssetProvider {
   readonly type = 'container';
   readonly label = 'Container';
   readonly icon = 'server';
-  readonly capabilities = { container: true };
+  readonly capabilities = { container: true, proxyTunnel: true };
 
   constructor(
     private readonly assets: AssetService,
@@ -38,6 +39,7 @@ export class ContainerService implements AssetProvider {
       tls: false,
       enableAI: record?.enableAI !== false,
       credentialId: '',
+      proxyAssetIds: asset?.proxyAssetIds ?? [],
       container: { runtime: asset?.runtime ?? 'docker', cliPath: asset?.cliPath, sshAssetId: asset?.sshAssetId },
     };
   }
@@ -52,7 +54,7 @@ export class ContainerService implements AssetProvider {
     const { runtime, cliPath, sshAssetId } = values.container;
     if (cliPath !== undefined && typeof cliPath !== 'string') throw new Error('Invalid CLI path.');
     if (sshAssetId !== undefined && typeof sshAssetId !== 'string') throw new Error('Invalid SSH asset.');
-    const asset = requireContainerAsset({
+    const asset: ContainerAsset = {
       id: previous?.id ?? randomUUID(),
       type: this.type,
       name: values.name.trim(),
@@ -63,9 +65,17 @@ export class ContainerService implements AssetProvider {
       runtime,
       cliPath: cliPath?.trim() || undefined,
       sshAssetId: sshAssetId?.trim() || undefined,
-    } as ContainerAsset);
+      proxyAssetIds: values.proxyAssetIds?.map((id) => id.trim()),
+    };
+    requireContainerAsset(asset);
     if (!asset.name) throw new Error('Name is required.');
-    if (asset.sshAssetId) await this.ssh.resolveConnectionId(asset.sshAssetId);
+    if (asset.sshAssetId) {
+      asset.sshAssetId = await this.ssh.resolveConnectionId(asset.sshAssetId);
+      if (asset.proxyAssetIds?.length) {
+        asset.proxyAssetIds = await Promise.all(asset.proxyAssetIds.map((id) => this.ssh.resolveConnectionId(id)));
+        await this.ssh.validateProxyChain(asset.sshAssetId, asset.proxyAssetIds);
+      }
+    }
     await this.assets.save(asset);
   }
 
@@ -141,7 +151,10 @@ export class ContainerService implements AssetProvider {
   private async run(asset: ContainerAsset, args: string[]): Promise<{ stdout: string; stderr: string }> {
     const executable = asset.cliPath || (asset.runtime === 'apple' ? 'container' : asset.runtime);
     if (asset.sshAssetId) {
-      const result = await this.ssh.runCommand(asset.sshAssetId, [executable, ...args].map(quoteShell).join(' '));
+      const result = await this.ssh.runCommand(
+        { assetId: asset.sshAssetId, proxyAssetIds: asset.proxyAssetIds },
+        [executable, ...args].map(quoteShell).join(' '),
+      );
       if (result.exitCode !== 0)
         throw new Error(result.stderr.trim() || `Container command failed (exit ${result.exitCode ?? 'unknown'}).`);
       if (result.stdout.includes('[Output truncated at '))
@@ -167,9 +180,15 @@ function requireContainerAsset(record: AssetRecord): ContainerAsset {
     !['apple', 'docker', 'podman'].includes(asset.runtime) ||
     (asset.cliPath !== undefined &&
       (typeof asset.cliPath !== 'string' || !asset.cliPath.trim() || asset.cliPath.includes('\0'))) ||
-    (asset.sshAssetId !== undefined && (typeof asset.sshAssetId !== 'string' || !asset.sshAssetId.trim()))
+    (asset.sshAssetId !== undefined && (typeof asset.sshAssetId !== 'string' || !asset.sshAssetId.trim())) ||
+    (asset.proxyAssetIds !== undefined &&
+      (!Array.isArray(asset.proxyAssetIds) ||
+        !asset.proxyAssetIds.every((id) => typeof id === 'string' && id.trim().length > 0)))
   ) {
     throw new Error('Invalid container configuration.');
+  }
+  if (!asset.sshAssetId && asset.proxyAssetIds?.length) {
+    throw new Error('Select an SSH asset before adding jump hosts.');
   }
   return asset;
 }

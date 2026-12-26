@@ -42,7 +42,10 @@ export function ContainerPanel({ values, assets, onChange }: ConnectionPanelProp
             />
           </div>
           {value.sshAssetId && (
-            <Button variant="secondary" onClick={() => onChange({ container: { ...value, sshAssetId: undefined } })}>
+            <Button
+              variant="secondary"
+              onClick={() => onChange({ container: { ...value, sshAssetId: undefined }, proxyAssetIds: [] })}
+            >
               Clear
             </Button>
           )}
